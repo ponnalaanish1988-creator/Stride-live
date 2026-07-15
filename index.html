@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stride — Backend Test</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root { --accent:#4C83EE; --bg:#f4f6f8; --surface:#fff; --border:rgba(18,22,26,.12); --text:#212936; --text2:#5e5e5e; --ok:#2f9e44; --err:#e03131; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+  .wrap { max-width:820px; margin:0 auto; padding:28px 20px 80px; }
+  h1 { font-size:26px; letter-spacing:-.02em; margin:0 0 4px; }
+  .sub { color:var(--text2); margin:0 0 26px; font-size:15px; }
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:22px; margin-bottom:18px; }
+  .card h2 { font-size:15px; text-transform:uppercase; letter-spacing:.05em; color:var(--accent); margin:0 0 4px; }
+  .card .desc { color:var(--text2); font-size:13.5px; margin:0 0 16px; }
+  .row { display:flex; flex-wrap:wrap; gap:12px; margin-bottom:12px; }
+  .field { flex:1 1 140px; display:flex; flex-direction:column; gap:5px; }
+  label { font-size:12.5px; font-weight:700; color:var(--text2); }
+  input, select { height:42px; border:1px solid var(--border); border-radius:10px; padding:0 12px; font-size:15px; background:var(--surface); color:var(--text); }
+  button { height:46px; padding:0 20px; border:none; border-radius:12px; background:var(--accent); color:#fff; font-weight:700; font-size:15px; cursor:pointer; }
+  button:disabled { opacity:.55; cursor:default; }
+  button.ghost { background:var(--surface); color:var(--text); border:1px solid var(--border); }
+  .status { font-size:13.5px; margin-top:10px; min-height:18px; }
+  .status.ok { color:var(--ok); } .status.err { color:var(--err); }
+  .report { display:none; margin-top:16px; }
+  .report.show { display:block; }
+  .metric { display:flex; align-items:baseline; gap:10px; margin-bottom:14px; }
+  .metric .big { font-size:34px; font-weight:800; letter-spacing:-.02em; }
+  .metric .pred { font-size:16px; font-weight:700; }
+  .advice { border-top:1px solid var(--border); padding-top:12px; margin-top:12px; }
+  .advice h3 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--text2); margin:0 0 4px; }
+  .advice p { margin:0 0 12px; font-size:14.5px; }
+  .uid { font-family:ui-monospace,monospace; font-size:12px; color:var(--text2); background:#eef1f4; padding:2px 7px; border-radius:6px; }
+  .flow { font-size:12.5px; color:var(--text2); background:#eef1f4; border-radius:10px; padding:10px 14px; margin-bottom:22px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Stride — Backend Test</h1>
+  <p class="sub">Only the features wired to the backend. Your user id: <span class="uid" id="uid">…</span></p>
+  <div class="flow">Flow being tested: <strong>Frontend → Supabase → n8n → Gemini → Supabase → Frontend</strong></div>
+
+  <!-- 1. NEW GOAL -->
+  <div class="card">
+    <h2>1 · New Goal</h2>
+    <p class="desc">Saves your profile + goal to Supabase, then calls the n8n <code>/new-goal</code> webhook to generate an AI report.</p>
+    <div class="row">
+      <div class="field"><label>Name</label><input id="g_name" value="Test User"></div>
+      <div class="field"><label>Age</label><input id="g_age" type="number" value="28"></div>
+      <div class="field"><label>Height (cm)</label><input id="g_height" type="number" value="180"></div>
+      <div class="field"><label>Weight (kg)</label><input id="g_weight" type="number" value="90"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>Goal</label>
+        <select id="g_type">
+          <option>Lose Weight</option><option>Build Muscle</option><option>Improve Endurance</option><option>Overall Health</option>
+        </select>
+      </div>
+      <div class="field"><label>Target (kg / units)</label><input id="g_target" type="number" value="10"></div>
+      <div class="field"><label>Deadline</label><input id="g_deadline" type="date" value="2026-11-08"></div>
+    </div>
+    <button id="btnGoal">Generate AI Report</button>
+    <div class="status" id="s_goal"></div>
+  </div>
+
+  <!-- 2. DAILY LOG -->
+  <div class="card">
+    <h2>2 · Daily Health Log</h2>
+    <p class="desc">Saves today's numbers to Supabase, then calls the n8n <code>/log-health</code> webhook to re-assess progress.</p>
+    <div class="row">
+      <div class="field"><label>Date</label><input id="l_date" type="date"></div>
+      <div class="field"><label>Weight (kg)</label><input id="l_weight" type="number" value="89"></div>
+      <div class="field"><label>Steps</label><input id="l_steps" type="number" value="8000"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label>Calories</label><input id="l_cal" type="number" value="2100"></div>
+      <div class="field"><label>Sleep (h)</label><input id="l_sleep" type="number" value="7.5" step="0.5"></div>
+      <div class="field"><label>Workouts</label><input id="l_workouts" type="number" value="1"></div>
+    </div>
+    <button id="btnLog">Log Health & Update</button>
+    <div class="status" id="s_log"></div>
+  </div>
+
+  <!-- 3. DASHBOARD READ -->
+  <div class="card">
+    <h2>3 · Dashboard (reads latest AI report)</h2>
+    <p class="desc">Reads the most recent report for your user directly from the Supabase <code>ai_reports</code> table.</p>
+    <button class="ghost" id="btnLoad">Load Latest Report</button>
+    <div class="status" id="s_load"></div>
+
+    <div class="report" id="report">
+      <div class="metric"><span class="big" id="r_conf">–</span><span class="pred" id="r_pred">–</span></div>
+      <div class="advice"><h3>Workout</h3><p id="r_workout">–</p></div>
+      <div class="advice"><h3>Nutrition</h3><p id="r_nutrition">–</p></div>
+      <div class="advice"><h3>Recovery</h3><p id="r_recovery">–</p></div>
+      <div class="advice"><h3>Motivation</h3><p id="r_motivation">–</p></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ── config ── */
+const SUPABASE_URL = 'https://cegszwlpkvktrnlovpwz.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_rvY316pJ2BYguDmHNoEwwg_q3gWEdzh';
+const N8N_BASE = 'https://anishponnala12.app.n8n.cloud/webhook';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+function userId() {
+  let id = localStorage.getItem('stride_user_id');
+  if (!id) { id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())); localStorage.setItem('stride_user_id', id); }
+  return id;
+}
+document.getElementById('uid').textContent = userId();
+document.getElementById('l_date').valueAsDate = new Date();
+
+function setStatus(el, msg, kind) { const e = document.getElementById(el); e.textContent = msg; e.className = 'status ' + (kind || ''); }
+function pick(r) { return Array.isArray(r) ? r[0] : r; }
+
+function showReport(rep) {
+  if (!rep) return;
+  document.getElementById('report').classList.add('show');
+  document.getElementById('r_conf').textContent = (rep.confidence != null ? rep.confidence + '%' : '–');
+  document.getElementById('r_pred').textContent = rep.prediction || '–';
+  document.getElementById('r_workout').textContent = rep.workout_plan || '–';
+  document.getElementById('r_nutrition').textContent = rep.nutrition_advice || '–';
+  document.getElementById('r_recovery').textContent = rep.recovery_advice || '–';
+  document.getElementById('r_motivation').textContent = rep.motivation || '–';
+}
+
+/* 1. NEW GOAL */
+document.getElementById('btnGoal').onclick = async function () {
+  const btn = this; btn.disabled = true;
+  setStatus('s_goal', 'Saving profile + goal…');
+  const uid = userId();
+  try {
+    await sb.from('profiles').upsert({ id: uid,
+      name: g_name.value, age: +g_age.value, height: +g_height.value, weight: +g_weight.value });
+    await sb.from('goals').insert({ user_id: uid,
+      goal_type: g_type.value, target_value: +g_target.value, deadline: g_deadline.value });
+    setStatus('s_goal', 'Calling AI (n8n → Gemini)… this can take ~15s');
+    const res = await fetch(N8N_BASE + '/new-goal', { method:'POST',
+      headers:{'Content-Type':'application/json'}, body: JSON.stringify({ user_id: uid }) });
+    const rep = pick(await res.json());
+    showReport(rep);
+    setStatus('s_goal', '✓ Report generated and saved to Supabase.', 'ok');
+  } catch (e) { setStatus('s_goal', '✗ ' + e.message, 'err'); console.error(e); }
+  btn.disabled = false;
+};
+
+/* 2. DAILY LOG */
+document.getElementById('btnLog').onclick = async function () {
+  const btn = this; btn.disabled = true;
+  setStatus('s_log', 'Logging + updating AI… ~15s');
+  const uid = userId();
+  try {
+    const res = await fetch(N8N_BASE + '/log-health', { method:'POST',
+      headers:{'Content-Type':'application/json'}, body: JSON.stringify({ user_id: uid,
+        date: l_date.value, weight:+l_weight.value, steps:+l_steps.value,
+        calories:+l_cal.value, sleep:+l_sleep.value, workouts:+l_workouts.value }) });
+    const rep = pick(await res.json());
+    showReport(rep);
+    setStatus('s_log', '✓ Log saved and report updated.', 'ok');
+  } catch (e) { setStatus('s_log', '✗ ' + e.message, 'err'); console.error(e); }
+  btn.disabled = false;
+};
+
+/* 3. DASHBOARD READ */
+document.getElementById('btnLoad').onclick = async function () {
+  setStatus('s_load', 'Reading from Supabase…');
+  const uid = userId();
+  try {
+    const { data, error } = await sb.from('ai_reports').select('*')
+      .eq('user_id', uid).order('created_at', { ascending: false }).limit(1);
+    if (error) throw error;
+    if (!data || !data.length) { setStatus('s_load', 'No report yet — run step 1 first.', 'err'); return; }
+    showReport(data[0]);
+    setStatus('s_load', '✓ Loaded latest report from ai_reports table.', 'ok');
+  } catch (e) { setStatus('s_load', '✗ ' + e.message, 'err'); console.error(e); }
+};
+</script>
+</body>
+</html>
